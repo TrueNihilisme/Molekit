@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="0.1.1"
+VERSION="0.1.2"
 APP="build/Molekit.app"
 
 swift build -c release --arch arm64 --arch x86_64
@@ -47,5 +47,14 @@ echo "Built $APP ($VERSION)"
 if [[ "${1:-}" == "--install" ]]; then
   rm -rf /Applications/Molekit.app
   cp -R "$APP" /Applications/
+  # macOS ties Full Disk Access to the signature. An ad-hoc one changes with every build, so the access
+  # is lost each time; with your own Apple Development certificate it stays. Only the installed copy is
+  # signed this way: the certificate holds your e-mail, so build/ (used for releases) stays ad-hoc.
+  IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/"Apple Development:/{print $2; exit}')"
+  if [[ -n "$IDENTITY" ]]; then
+    codesign --force --deep --sign "$IDENTITY" /Applications/Molekit.app
+  else
+    echo "No Apple Development certificate: Full Disk Access has to be granted again after each install"
+  fi
   echo "Installed to /Applications/Molekit.app"
 fi

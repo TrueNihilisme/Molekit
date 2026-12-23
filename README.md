@@ -112,7 +112,12 @@ app in `build/`. An app you build yourself is not quarantined, so it opens strai
 macOS hides some folders (other apps' containers, Mail, Safari data and more) from apps without
 Full Disk Access. Mole runs inside Molekit, so without it Mole may find less than it could.
 For the full picture: **System Settings → Privacy & Security → Full Disk Access → add Molekit**,
-then restart Molekit.
+then restart Molekit. On macOS 27.3 and later the link from the app opens only the top of
+Privacy & Security, so Molekit shows the steps next to it.
+
+The access belongs to one build. After an update, remove the old Molekit from the list with **−** and add
+it again. If you build from source and have an Apple Development certificate, `./build.sh --install`
+signs the installed copy with it and the access survives rebuilds.
 
 ## How unticking works
 

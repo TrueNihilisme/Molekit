@@ -50,6 +50,9 @@ final class AppModel: ObservableObject {
         try? WhitelistSession().restore()
     }
 
+    /// Mole is deleting files right now.
+    var isRemoving: Bool { clean.phase == .cleaning || purge.phase == .running }
+
     func t(_ key: String) -> String { language.string(key) }
     func t(_ key: String, _ args: CVarArg...) -> String {
         String(format: language.string(key), locale: Locale(identifier: language == .uk ? "uk_UA" : "en_US"), arguments: args)

@@ -60,8 +60,17 @@
 "tip.6" = "Click a tile under This Mac to open the matching System Settings.";
 "overview.healthHint" = "Mole's score: starts at 100, loses points for high CPU or memory load, a nearly full disk, heat and battery wear.";
 "fda.title" = "Full Disk Access is off";
-"fda.body" = "Without it Mole skips some folders: Safari, Mail, other apps' containers. Add Molekit, then come back.";
-"fda.open" = "Open Settings";
+"fda.body" = "Without it Mole skips some folders: Safari, Mail, other apps' containers. The steps appear here.";
+"fda.open" = "Show how";
+"fda.steps.title" = "In Privacy & Security, on the right:";
+"fda.step.find" = "Scroll down and open “%@”.";
+"fda.step.remove" = "Molekit is already in the list? Select it and press −. That entry belongs to an older version and no longer works.";
+"fda.step.add" = "Press + under the list and choose Molekit in Applications.";
+"fda.step.bypass" = "In the window about folders press “%@”.";
+"fda.step.turnOn" = "Confirm each warning with the red OK, then press “%@”.";
+"fda.step.quit" = "Press “%@” if macOS asks, then open Molekit again.";
+"fda.old.1" = "The “%@” list is open. If not, find it on the right.";
+"fda.old.4" = "Turn Molekit on in the list and open it again.";
 "disk.freeOf" = "%@ free of %@";
 
 /* Clean */

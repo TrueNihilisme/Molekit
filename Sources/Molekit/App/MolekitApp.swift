@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct MolekitApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppModel()
 
     init() { Fonts.register() }
@@ -12,10 +13,33 @@ struct MolekitApp: App {
                 .environmentObject(app)
                 .frame(minWidth: 1180, minHeight: 760)
                 .preferredColorScheme(.dark)
-                .onAppear { if DemoShots.isActive { DemoShots.run(app) } }
+                .onAppear {
+                    delegate.app = app
+                    if DemoShots.isActive { DemoShots.run(app) }
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 800)
+    }
+}
+
+/// Closing the window quits Molekit. When it kept running without a window, opening it again
+/// did not bring the window back (macOS 27.3).
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var app: AppModel?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Cleaning is stopped first and a purge may finish, so Mole's whitelist is put back before the app is gone.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let app, app.isRemoving else { return .terminateNow }
+        app.clean.stop()
+        Task {
+            while app.isRemoving { try? await Task.sleep(for: .milliseconds(100)) }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }
 
