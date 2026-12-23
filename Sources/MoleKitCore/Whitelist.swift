@@ -7,7 +7,8 @@ import Foundation
 /// Mole's rules (lib/core/base.sh, app_protection.sh in mo 1.71):
 /// - a whitelist file, when present, REPLACES Mole's convenience defaults, so when we create
 ///   the file we must write those defaults in too;
-/// - a plain path protects itself and everything inside it.
+/// - a plain path protects itself and everything inside it, and keeps its parents from being removed whole;
+/// - entries with `..` or `//` are ignored, `*`, `?` and `[` are globs.
 public final class WhitelistSession {
     public let whitelistURL: URL
     public let stateURL: URL
@@ -33,6 +34,11 @@ public final class WhitelistSession {
     /// when the user has no whitelist file yet. Call `restore()` when the run ends.
     public func apply(paths: [String], defaults: [String]) throws {
         guard !paths.isEmpty else { return }
+        // A path that cannot be written down would be cleaned although it is unticked: refuse the run instead.
+        let entries = try paths.map { path in
+            guard let entry = Self.entry(for: path) else { throw CannotProtect(path: path) }
+            return entry
+        }
         if hasPendingRestore { try restore() }
 
         let existed = fileManager.fileExists(atPath: whitelistURL.path)
@@ -50,7 +56,7 @@ public final class WhitelistSession {
             lines.append(contentsOf: defaults)
         }
         lines.append("# Molekit: unticked in the app, temporary")
-        lines.append(contentsOf: paths.filter(Self.isSafeEntry))
+        lines.append(contentsOf: entries)
         try fileManager.createDirectory(at: whitelistURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (lines.joined(separator: "\n") + "\n").write(to: whitelistURL, atomically: true, encoding: .utf8)
     }
@@ -67,11 +73,25 @@ public final class WhitelistSession {
         try fileManager.removeItem(at: stateURL)
     }
 
-    /// Mole rejects relative paths, `..`, control characters and treats * ? [ as globs.
-    static func isSafeEntry(_ path: String) -> Bool {
-        path.hasPrefix("/") && !path.contains("..") && !path.contains("//")
-            && path.rangeOfCharacter(from: .controlCharacters) == nil
-            && path.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[")) == nil
+    public struct CannotProtect: Error, LocalizedError {
+        public let path: String
+        public var errorDescription: String? { "Cannot protect this path, so nothing was cleaned: \(path)" }
+    }
+
+    /// The whitelist line for one path. Characters Mole rejects or reads as a glob become `?`,
+    /// which matches any single character, so the entry still covers this path.
+    static func entry(for path: String) -> String? {
+        guard path.hasPrefix("/"), !path.contains("/../"), !path.hasSuffix("/..") else { return nil }
+        var text = path
+        while text.contains("//") { text = text.replacingOccurrences(of: "//", with: "/") }
+        if text.count > 1, text.hasSuffix("/") { text.removeLast() }
+        guard text != "/" else { return nil }
+        text = String(String.UnicodeScalarView(text.unicodeScalars.map {
+            CharacterSet.controlCharacters.contains($0) || "*?[]\\$".unicodeScalars.contains($0) ? "?" : $0
+        }))
+        text = text.replacingOccurrences(of: "..", with: "??")
+        if text.hasSuffix(" ") { text = text.dropLast() + "?" }
+        return text
     }
 }
 

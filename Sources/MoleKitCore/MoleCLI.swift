@@ -119,16 +119,20 @@ public struct MoleCLI: Sendable {
             process.standardError = FileHandle.nullDevice
 
             let buffer = LineBuffer()
+            let endOfOutput = DispatchSemaphore(value: 0)
             out.fileHandleForReading.readabilityHandler = { handle in
                 let data = handle.availableData
                 if data.isEmpty {
                     handle.readabilityHandler = nil
-                    if let rest = buffer.flush() { continuation.yield(rest) }
+                    endOfOutput.signal()
                     return
                 }
                 for line in buffer.append(data) { continuation.yield(ANSI.strip(line)) }
             }
             process.terminationHandler = { proc in
+                // The process can exit before its last lines (the summary) are read. Wait for them,
+                // but not forever: a background child of `mo` may keep the pipe open.
+                _ = endOfOutput.wait(timeout: .now() + 2)
                 out.fileHandleForReading.readabilityHandler = nil
                 if let rest = buffer.flush() { continuation.yield(ANSI.strip(rest)) }
                 if proc.terminationStatus == 0 || proc.terminationReason == .uncaughtSignal {

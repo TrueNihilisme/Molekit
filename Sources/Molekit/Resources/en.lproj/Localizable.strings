@@ -31,6 +31,9 @@
 "uninstall.willRemove" = "Will be removed";
 "uninstall.keeps" = "Personal data kept";
 "uninstall.keepsHint" = "Mole keeps these unless you choose them in its confirmation (D).";
+"uninstall.removesData" = "Personal data that will be removed too";
+"uninstall.keepData" = "Keep my data";
+"uninstall.noPreview" = "Mole skipped this app and gave no list. If two apps share this name, update Mole to 1.78 or newer.";
 "uninstall.pickHint" = "Pick an app to preview the uninstall.";
 "optimize.subtitle" = "What mo optimize will check and refresh.";
 "optimize.prompt" = "Mole checks caches, services and settings. Nothing changes during the preview.";
@@ -43,6 +46,7 @@
 "installer.subtitle" = "Forgotten .dmg, .pkg, .iso, .xip and .zip installers.";
 "installer.prompt" = "Look for installer files you no longer need.";
 "installer.none" = "No installer files found";
+"installer.unreadable" = "Could not read the list from Mole. Run mo installer in Terminal.";
 "installer.run" = "Remove…";
 "purge.prompt" = "Find build output in your projects. Nothing is removed during the scan.";
 "tips.label" = "Did you know?";
@@ -96,6 +100,7 @@
 "clean.hint.found" = "Caches and logs only. Your files stay.";
 "clean.hint.protected" = "Unticked folders are protected for this run.";
 "clean.hint.cleaning" = "mo clean is on it. Keep working.";
+"clean.hint.verifying" = "Making sure unticked categories stay untouched…";
 "clean.ring.canFree" = "can be freed";
 "clean.ring.freed" = "freed";
 "clean.ring.scanned" = "scanned";
@@ -154,6 +159,7 @@
 "purge.rescan" = "Scan again";
 "purge.empty" = "No build output found.";
 "purge.done" = "Freed %@";
+"purge.incomplete" = "Freed %@. Some items were skipped.";
 "purge.selected" = "Selected:";
 "purge.run" = "Remove";
 "purge.manual" = "Dependencies must be reinstalled by hand";
@@ -193,6 +199,7 @@
 "history.empty" = "No runs yet.";
 "history.itemsRemoved" = "%ld items removed";
 "history.itemsFound" = "%ld items found";
+"history.itemsDone" = "%ld items processed";
 "history.failed" = "Errors: %ld";
 "history.seeLog" = "Right-click to open the log";
 "history.showPreviews" = "Show empty previews";
@@ -203,6 +210,7 @@
 "history.cmd.optimize" = "Optimize";
 "history.cmd.uninstall" = "Uninstall";
 "history.cmd.installer" = "Installers";
+"history.cmd.update" = "Mole update";
 
 /* Mole missing */
 "missing.title" = "Mole is not installed";

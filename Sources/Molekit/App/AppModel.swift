@@ -92,9 +92,14 @@ final class CleanModel: ObservableObject {
         let title: String
         var bytes: Int64 = 0
         var finds = 0
+        /// Caches Mole will clean but lists without a path, such as "pip cache".
+        var announced: [String] = []
         var id: String { title }
     }
     var liveTotal: Int64 { live.reduce(0) { $0 + $1.bytes } }
+
+    /// Checking with a second preview that unticked categories stay untouched.
+    @Published var verifying = false
 
     private let cli: MoleCLI?
     private var task: Task<Void, Never>?
@@ -105,7 +110,14 @@ final class CleanModel: ObservableObject {
 
     init(cli: MoleCLI?) { self.cli = cli }
 
-    var sections: [CleanPreview.Section] { preview?.nonEmptySections ?? [] }
+    /// Everything Mole will clean, including categories that consist only of tool caches without a path.
+    var sections: [CleanPreview.Section] {
+        guard let listed = preview?.nonEmptySections else { return [] }
+        let titles = Set(listed.map(\.title))
+        return listed + live.filter { !$0.announced.isEmpty && !titles.contains($0.title) }
+            .map { CleanPreview.Section(title: $0.title, items: []) }
+    }
+    func announced(in title: String) -> [String] { live.first { $0.title == title }?.announced ?? [] }
     /// Categories Mole checked and found nothing in.
     var cleanSections: [CleanPreview.Section] {
         // mo 1.71 lists only non-empty categories in clean-list.txt; the live scan output has all of them.
@@ -142,7 +154,7 @@ final class CleanModel: ObservableObject {
                 let parsed = CleanListParser.parse(text)
                 expectedSections = max(parsed.sections.count, 1)
                 preview = parsed
-                deselected = deselected.intersection(Set(parsed.nonEmptySections.map(\.title)))
+                deselected = deselected.intersection(Set(sections.map(\.title)))
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { progress = 1 }
                 phase = .found
             } catch is CancellationError {
@@ -156,48 +168,94 @@ final class CleanModel: ObservableObject {
     /// `mo clean`. Unticked categories are protected for this one run via Mole's whitelist.
     func cleanSelected() {
         guard let cli, phase == .found, !selectedSections.isEmpty else { return }
-        phase = .cleaning; progress = 0; sectionsSeen = 0
-        let protect = sections.filter { deselected.contains($0.title) }.flatMap { $0.items.map(\.path) }
+        phase = .cleaning; progress = 0; sectionsSeen = 0; currentSection = ""
         task = Task {
             let session = WhitelistSession()
             var output = ""
             do {
-                if !protect.isEmpty {
-                    guard let defaults = await cli.defaultWhitelist() else {
-                        phase = .failed("Could not read Mole's default whitelist, so unticked categories cannot be protected safely. Tick everything or clean in Terminal.")
-                        return
-                    }
-                    try session.apply(paths: protect, defaults: defaults)
-                }
-                defer { try? session.restore() }
+                try await protectUnticked(cli, session)
                 for try await line in cli.lines(["clean"]) {
                     output += line + "\n"
                     handleProgress(line)
                 }
+                // Stop ends the loop above without an error.
+                try Task.checkCancellation()
                 try? session.restore()
-                result = SummaryParser.clean(output) ?? RunSummary(bytes: selectedBytes, items: nil)
+                // Without a "Removed:" line Mole removed nothing.
+                result = SummaryParser.clean(output) ?? RunSummary(bytes: 0, items: nil)
                 onFinished?()
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { progress = 1 }
                 phase = .done
             } catch is CancellationError {
                 try? session.restore()
+                verifying = false
+                onFinished?()
                 phase = .found
             } catch {
                 try? session.restore()
+                verifying = false
                 phase = .failed(error.localizedDescription)
             }
         }
     }
 
+    struct ProtectionFailure: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// Writes everything unticked into the whitelist. Tool caches that the preview names without a
+    /// path are looked up, and then a second preview has to confirm that Mole leaves them alone.
+    private func protectUnticked(_ cli: MoleCLI, _ session: WhitelistSession) async throws {
+        let unticked = deselected
+        var paths = sections.filter { unticked.contains($0.title) }.flatMap { $0.items.map(\.path) }
+        let named = Set(unticked.flatMap { announced(in: $0) })
+        guard !paths.isEmpty || !named.isEmpty else { return }
+        guard let defaults = await cli.defaultWhitelist() else {
+            throw ProtectionFailure(errorDescription: "Could not read Mole's default whitelist, so unticked categories cannot be protected safely. Tick everything or clean in Terminal.")
+        }
+        paths += await ToolCaches.folders(for: named)
+        try Task.checkCancellation()
+        try session.apply(paths: paths, defaults: defaults)
+        guard !named.isEmpty else { return }
+
+        verifying = true
+        var section = ""
+        var left: [String] = []
+        for try await line in cli.lines(["clean", "--dry-run"]) {
+            if let title = Self.sectionTitle(line) { section = title }
+            if unticked.contains(section), let name = ToolCaches.announced(in: line) { left.append(name) }
+        }
+        try Task.checkCancellation()
+        verifying = false
+        guard left.isEmpty else {
+            throw ProtectionFailure(errorDescription: "Nothing was cleaned. Mole would still clean these although their category is unticked: \(left.joined(separator: ", ")). Tick the category or clean in Terminal.")
+        }
+        // Files that appeared in unticked categories since the first scan.
+        if let text = try? String(contentsOf: CleanListParser.defaultURL, encoding: .utf8) {
+            let new = CleanListParser.parse(text).sections.filter { unticked.contains($0.title) }.flatMap { $0.items.map(\.path) }
+            if !new.isEmpty { try session.apply(paths: paths + new, defaults: defaults) }
+        }
+    }
+
     func stop() {
         task?.cancel()
+        // A stopped clean goes back to .found by itself, after the whitelist is restored.
+        guard phase == .scanning else { return }
         task = nil
-        if phase == .scanning { phase = preview == nil ? .idle : .found }
-        if phase == .cleaning { phase = .found }
+        phase = preview == nil ? .idle : .found
+    }
+
+    /// "➤ Browsers" → "Browsers"
+    private static func sectionTitle(_ line: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return trimmed.hasPrefix("➤") ? trimmed.dropFirst().trimmingCharacters(in: .whitespaces) : nil
     }
 
     private func handleProgress(_ line: String) {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if phase == .scanning, !live.isEmpty, let name = ToolCaches.announced(in: trimmed) {
+            live[live.count - 1].announced.append(name)
+        }
         if phase == .scanning, trimmed.hasPrefix("○") || trimmed.hasPrefix("◎"), !live.isEmpty,
            let bytes = LiveLine.size(trimmed) {
             withAnimation(.easeOut(duration: 0.25)) {
@@ -206,9 +264,9 @@ final class CleanModel: ObservableObject {
             }
             return
         }
-        guard trimmed.hasPrefix("➤") else { return }
+        guard let title = Self.sectionTitle(line) else { return }
         sectionsSeen += 1
-        currentSection = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        currentSection = title
         if phase == .scanning {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { live.append(LiveSection(title: currentSection)) }
         }
@@ -361,6 +419,8 @@ final class PurgeModel: ObservableObject {
     @Published var preview: PurgePreview?
     @Published var deselected: Set<String> = []
     @Published var freed: Int64 = 0
+    /// Mole skipped something or stopped early.
+    @Published var incomplete = false
     private let cli: MoleCLI?
     init(cli: MoleCLI?) { self.cli = cli }
 
@@ -373,7 +433,12 @@ final class PurgeModel: ObservableObject {
         Task {
             do {
                 let out = try await cli.run(["purge", "--dry-run"])
-                preview = PurgeParser.parse(out.stdout)
+                let parsed = PurgeParser.parse(out.stdout)
+                if out.status != 0, parsed.items.isEmpty {
+                    phase = .failed(Self.message(out))
+                    return
+                }
+                preview = parsed
                 // Virtual environments need a manual reinstall: leave them unticked by default.
                 deselected = Set(items.filter(\.needsManualRestore).map(\.path))
                 phase = .ready
@@ -385,13 +450,17 @@ final class PurgeModel: ObservableObject {
         if deselected.contains(path) { deselected.remove(path) } else { deselected.insert(path) }
     }
 
+    private static func message(_ out: MoleCLI.Output) -> String {
+        let text = (out.stderr + "\n" + out.stdout).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return text.last { !$0.isEmpty && !$0.hasPrefix("=") } ?? "mo purge exited with code \(out.status)"
+    }
+
     func run() {
         guard let cli, phase == .ready else { return }
         phase = .running
         let home = NSHomeDirectory()
         let protect = items.filter { deselected.contains($0.path) }
             .map { $0.path.hasPrefix("~") ? home + $0.path.dropFirst() : $0.path }
-        let expected = selectedBytes
         Task {
             let session = WhitelistSession()
             do {
@@ -402,9 +471,14 @@ final class PurgeModel: ObservableObject {
                     }
                     try session.apply(paths: protect, defaults: defaults)
                 }
-                _ = try await cli.run(["purge", "--yes"])
+                let out = try await cli.run(["purge", "--yes"])
                 try? session.restore()
-                freed = expected
+                guard let summary = SummaryParser.purge(out.stdout) else {
+                    phase = .failed(Self.message(out))
+                    return
+                }
+                freed = summary.bytes
+                incomplete = out.status != 0
                 phase = .done
             } catch {
                 try? session.restore()
@@ -429,15 +503,33 @@ final class ToolsModel: ObservableObject {
     @Published var optimize: OptimizePreview?
     @Published var installer: InstallerPreview?
     @Published var loading: Set<String> = []
+    @Published var version: String?
+    /// Leave all personal data behind (`--keep-data`, mo 1.76+). Off is Mole's own default.
+    @Published var keepData = UserDefaults.standard.bool(forKey: "uninstall.keepData") {
+        didSet {
+            UserDefaults.standard.set(keepData, forKey: "uninstall.keepData")
+            if let app = selectedApp { select(app) }
+        }
+    }
     let cli: MoleCLI?
     init(cli: MoleCLI?) { self.cli = cli }
 
     var appCount: Int? { apps.isEmpty ? nil : apps.count }
 
+    func uninstallArguments(_ app: InstalledApp, dryRun: Bool) -> [String] {
+        UninstallCommand.arguments(for: app, keepData: keepData, version: version, dryRun: dryRun)
+    }
+
     func load() {
-        guard let cli, apps.isEmpty, !appsLoading else { return }
+        guard let cli, !appsLoading else { return }
+        // Mole may have been updated while Molekit is open.
+        guard apps.isEmpty else {
+            Task { version = await MoleUpdate.installedVersion(cli) }
+            return
+        }
         appsLoading = true
         Task {
+            version = await MoleUpdate.installedVersion(cli)
             if let out = try? await cli.runChecked(["uninstall", "--list"]),
                let list = try? MoleJSON.decode([InstalledApp].self, from: out.stdout) {
                 apps = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -452,8 +544,9 @@ final class ToolsModel: ObservableObject {
         uninstallPreview = nil
         previewLoading = true
         Task {
-            let out = try? await cli.run(["uninstall", "--dry-run", app.uninstallName ?? app.name])
-            guard selectedApp == app else { return }
+            let keep = keepData
+            let out = try? await cli.run(uninstallArguments(app, dryRun: true))
+            guard selectedApp == app, keepData == keep else { return }
             uninstallPreview = out.map { UninstallPreview.parse($0.stdout) }
             previewLoading = false
         }

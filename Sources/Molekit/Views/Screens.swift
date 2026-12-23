@@ -221,7 +221,7 @@ struct PurgeView: View {
             HStack {
                 Group {
                     if model.phase == .done {
-                        Text(app.t("purge.done", app.size(model.freed)))
+                        Text(app.t(model.incomplete ? "purge.incomplete" : "purge.done", app.size(model.freed)))
                     } else {
                         Text(app.t("purge.selected")) + Text(" " + app.size(model.selectedBytes)).foregroundColor(Theme.accent).bold()
                     }
@@ -574,9 +574,9 @@ struct HistoryView: View {
     @ObservedObject var model: HistoryModel
     @AppStorage("history.showPreviews") private var showPreviews = false
 
-    /// Empty previews (0 found) mostly come from Molekit's own uninstall previews; hidden unless asked.
+    /// Empty previews and runs that changed nothing (a cancelled uninstall) are hidden unless asked.
     private var visible: [HistoryResult.Session] {
-        showPreviews ? model.sessions : model.sessions.filter { !($0.isPreview && ($0.items ?? 0) == 0) }
+        showPreviews ? model.sessions : model.sessions.filter { !$0.isEmpty || errors($0) > 0 }
     }
 
     var body: some View {
@@ -625,8 +625,16 @@ struct HistoryView: View {
         .padding(.horizontal, 18).padding(.vertical, 16).glassCard(radius: 22, highlighted: alert ? Theme.red : nil)
     }
 
+    private func errors(_ s: HistoryResult.Session) -> Int { (s.failedTasks ?? 0) + (s.actions?.failed ?? 0) }
+
+    private func summary(_ s: HistoryResult.Session) -> String {
+        if s.isPreview { return app.t("history.itemsFound", s.items ?? 0) }
+        return s.removedFiles ? app.t("history.itemsRemoved", s.items ?? 0)
+            : app.t("history.itemsDone", max(s.items ?? 0, s.actions?.rebuilt ?? 0))
+    }
+
     private func row(_ s: HistoryResult.Session) -> some View {
-        let errors = (s.failedTasks ?? 0) + (s.actions?.failed ?? 0)
+        let errors = errors(s)
         if errors > 0 { return AnyView(errorRow(s, errors: errors)) }
         return AnyView(normalRow(s))
     }
@@ -669,7 +677,7 @@ struct HistoryView: View {
             GlyphTile(symbol: symbol(s.baseCommand))
             VStack(alignment: .leading, spacing: 2) {
                 Text(name(s.baseCommand)).font(.ui(14, .semibold))
-                Text(app.t(done ? "history.itemsRemoved" : "history.itemsFound", s.items ?? 0)).font(.ui(12)).foregroundStyle(Theme.text.opacity(0.6))
+                Text(summary(s)).font(.ui(12)).foregroundStyle(Theme.text.opacity(0.6))
             }
             Spacer()
             HStack(spacing: 6) {

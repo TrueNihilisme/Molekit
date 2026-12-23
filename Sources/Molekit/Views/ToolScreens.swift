@@ -204,7 +204,7 @@ struct UninstallView: View {
         } footer: {
             ActionBar(summary: Text(tools.selectedApp.map { app.t("uninstall.selected", $0.name) } ?? app.t("uninstall.pick")),
                       button: app.t("uninstall.run"), enabled: tools.selectedApp != nil && !tools.previewLoading) {
-                if let a = tools.selectedApp { terminal = ["uninstall", a.uninstallName ?? a.name] }
+                if let a = tools.selectedApp { terminal = tools.uninstallArguments(a, dryRun: false) }
             }
         }
         .onAppear { tools.load() }
@@ -243,20 +243,28 @@ struct UninstallView: View {
                             .shadow(color: Theme.accent.opacity(0.35), radius: 8)
                     }
                 }
+                if UninstallCommand.canKeepData(version: tools.version) {
+                    Toggle(app.t("uninstall.keepData"), isOn: $tools.keepData)
+                        .toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
+                        .font(.ui(13)).foregroundStyle(Theme.secondary)
+                        .disabled(tools.previewLoading)
+                }
                 if tools.previewLoading {
                     ProgressView().frame(maxWidth: .infinity).padding(30)
+                } else if let p = tools.uninstallPreview, p.isEmpty {
+                    Text(app.t("uninstall.noPreview")).font(.ui(13)).foregroundStyle(Color(hex: 0xF2C46B))
                 } else if let p = tools.uninstallPreview {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(app.t("uninstall.willRemove")).font(.ui(13, .semibold)).foregroundStyle(Theme.text.opacity(0.8))
-                            ForEach(p.remove) { f in
-                                HStack {
-                                    Image(systemName: "trash").foregroundStyle(Theme.red.opacity(0.8))
-                                    Text(PathDisplay.tilde(f.path)).font(.mono(12)).lineLimit(1).truncationMode(.middle)
-                                    Spacer()
-                                    if let b = f.bytes { Text(app.size(b)).font(.ui(12, .semibold)) }
-                                }
-                                .contextMenu { RevealButton(path: f.path) }
+                            ForEach(p.remove) { f in removedFile(f) }
+                            if !p.removeData.isEmpty {
+                                Text(app.t("uninstall.removesData")).font(.ui(13, .semibold)).foregroundStyle(Theme.red).padding(.top, 6)
+                                ForEach(p.removeData) { f in removedFile(f) }
+                            }
+                            ForEach(p.notes, id: \.self) { note in
+                                Label(note, systemImage: "exclamationmark.triangle")
+                                    .font(.ui(12)).foregroundStyle(Color(hex: 0xF2C46B))
                             }
                             if !p.keep.isEmpty {
                                 Text(app.t("uninstall.keeps")).font(.ui(13, .semibold)).foregroundStyle(Theme.text.opacity(0.8)).padding(.top, 6)
@@ -283,6 +291,18 @@ struct UninstallView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).glassCard(radius: 20)
         }
+    }
+}
+
+private extension UninstallView {
+    func removedFile(_ f: UninstallPreview.File) -> some View {
+        HStack {
+            Image(systemName: "trash").foregroundStyle(Theme.red.opacity(0.8))
+            Text(PathDisplay.tilde(f.path)).font(.mono(12)).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            if let b = f.bytes { Text(app.size(b)).font(.ui(12, .semibold)) }
+        }
+        .contextMenu { RevealButton(path: (f.path as NSString).expandingTildeInPath) }
     }
 }
 
@@ -397,7 +417,10 @@ struct InstallerView: View {
         ToolScreenLayout(title: app.t("tools.installer.title"), subtitle: app.t("installer.subtitle"), command: "mo installer",
                    terminal: $terminal, onTerminalDone: { _ in tools.loadInstaller(force: true) }) {
             if let p = tools.installer {
-                if p.files.isEmpty {
+                if p.files.isEmpty, !p.nothingFound {
+                    Text(app.t("installer.unreadable")).font(.ui(14)).foregroundStyle(Theme.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if p.files.isEmpty {
                     VStack(spacing: 14) {
                         BigTile(symbol: "checkmark", size: 96)
                         Text(app.t("installer.none")).font(.ui(16, .semibold))
@@ -406,15 +429,17 @@ struct InstallerView: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 6) {
-                            ForEach(p.files) { f in
+                            ForEach(Array(p.files.enumerated()), id: \.offset) { _, f in
                                 HStack(spacing: 14) {
                                     GlyphTile(symbol: "shippingbox")
-                                    Text(PathDisplay.tilde(f.path)).font(.ui(14, .semibold)).lineLimit(1).truncationMode(.middle)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(f.name).font(.ui(14, .semibold)).lineLimit(1).truncationMode(.middle)
+                                        Text(f.location).font(.ui(12)).foregroundStyle(Theme.text.opacity(0.6))
+                                    }
                                     Spacer()
                                     if let b = f.bytes { Text(app.size(b)).font(.ui(14, .bold)).monospacedDigit() }
                                 }
                                 .padding(.horizontal, 14).frame(height: 58).glassCard()
-                                .contextMenu { RevealButton(path: (f.path as NSString).expandingTildeInPath) }
                             }
                         }
                     }

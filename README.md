@@ -50,6 +50,9 @@ More:
 - **Nothing runs on its own.** Every scan starts with your click.
 - **Interactive steps stay interactive.** Uninstall, slim and installer cleanup ask for Mole's own
   confirmation in a terminal built into the window.
+- **Personal data in plain sight.** The uninstall preview lists the personal data that would go with
+  the app, and **Keep my data** leaves all of it behind (Mole 1.76 or later). With Mole 1.78 or later,
+  two apps with the same name are told apart by their path.
 - **Mole updates.** The sidebar shows whether a newer Mole is out and can run `mo update`.
 
 <p align="center">
@@ -117,6 +120,11 @@ Mole cleans everything a run finds; it has no per-category switch. When you unti
 Molekit adds its folders to Mole's own whitelist (`~/.config/mole/whitelist`) for that one run
 and then restores the file exactly as it was. A plain path in the whitelist protects the folder
 and everything inside it.
+
+Some developer caches (npm, pip, uv, Go, pnpm, bun and others) are cleaned by the tool's own command,
+and Mole lists them without a path. Molekit asks each tool where its cache is, protects that folder
+too, and runs a second preview before cleaning. If Mole would still touch something you unticked,
+Molekit stops, cleans nothing and tells you what it was.
 
 If the Mac loses power or Molekit is killed in the middle of such a run, the extra entries stay in
 the whitelist until Molekit starts again and restores it. If you run `mo` in Terminal before that,

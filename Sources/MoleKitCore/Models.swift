@@ -102,6 +102,7 @@ public struct HistoryResult: Decodable, Sendable {
             public let trashed: Int?
             public let skipped: Int?
             public let failed: Int?
+            public let rebuilt: Int?
         }
         public let command: String
         public let runId: String?
@@ -114,11 +115,11 @@ public struct HistoryResult: Decodable, Sendable {
 
         public var id: String { "\(startedAt ?? "")-\(command)-\(runId ?? "")" }
         /// A preview (`--dry-run`) touched nothing on disk.
-        public var isPreview: Bool {
-            if command.hasSuffix("dry-run") { return true }
-            let a = actions
-            return (a?.removed ?? 0) == 0 && (a?.trashed ?? 0) == 0
-        }
+        public var isPreview: Bool { command.hasSuffix("dry-run") }
+        /// Files went away, as opposed to runs that only rebuild something (`optimize`, `update`).
+        public var removedFiles: Bool { (actions?.removed ?? 0) + (actions?.trashed ?? 0) > 0 }
+        /// Nothing found and nothing changed, for example a cancelled uninstall.
+        public var isEmpty: Bool { (items ?? 0) == 0 && !removedFiles && (actions?.rebuilt ?? 0) == 0 }
         public var sizeBytes: Int64 { ByteSize.parse(size ?? "") ?? 0 }
         public var baseCommand: String { command.replacingOccurrences(of: "-dry-run", with: "") }
     }
@@ -133,7 +134,8 @@ public struct InstalledApp: Decodable, Sendable, Identifiable, Hashable {
     public let source: String?
     public let uninstallName: String?
     public let path: String?
-    public var id: String { bundleId ?? path ?? name }
+    /// Two copies of one app share the bundle id, so the path comes first.
+    public var id: String { path ?? bundleId ?? name }
 }
 
 // MARK: - Decoding helper

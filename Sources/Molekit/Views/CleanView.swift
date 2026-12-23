@@ -256,7 +256,7 @@ struct CleanView: View {
         switch model.phase {
         case .scanning: return model.currentSection.isEmpty ? app.t("clean.hint.starting") : app.t("clean.hint.checking", model.currentSection)
         case .found: return model.deselected.isEmpty ? app.t("clean.hint.found") : app.t("clean.hint.protected")
-        case .cleaning: return app.t("clean.hint.cleaning")
+        case .cleaning: return app.t(model.verifying ? "clean.hint.verifying" : "clean.hint.cleaning")
         case .done: return "Small mole. Big cleanup."
         case .failed(let message): return message
         case .idle: return app.t("clean.hint.idle")
@@ -364,7 +364,14 @@ struct SectionRow: View {
                             Text(PathDisplay.tilde(item.path)).font(.mono(12))
                                 .foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Text(app.size(item.bytes)).font(.ui(12, .semibold)).monospacedDigit()
+                            Text(item.sizeKnown ? app.size(item.bytes) : "—").font(.ui(12, .semibold)).monospacedDigit()
+                        }
+                    }
+                    ForEach(model.announced(in: section.title), id: \.self) { name in
+                        HStack {
+                            Text(name).font(.mono(12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                            Spacer()
+                            Text("—").font(.ui(12, .semibold))
                         }
                     }
                 }
@@ -376,14 +383,14 @@ struct SectionRow: View {
     }
 
     private var subtitle: String {
-        let first = section.items.first.map { PathDisplay.tilde($0.path) } ?? ""
-        return section.items.count > 1 ? app.t("clean.moreFolders", first, section.items.count - 1) : first
+        let all = section.items.map { PathDisplay.tilde($0.path) } + model.announced(in: section.title)
+        return all.count > 1 ? app.t("clean.moreFolders", all[0], all.count - 1) : all.first ?? ""
     }
     private var rightText: String {
         switch mark {
         case .busy?: return app.t("clean.row.cleaning")
         case .skipped?: return app.t("clean.row.skipped")
-        default: return app.size(section.bytes)
+        default: return section.bytes > 0 ? app.size(section.bytes) : "—"
         }
     }
     private var rightColor: Color {

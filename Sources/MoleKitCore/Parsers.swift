@@ -1,6 +1,6 @@
 import Foundation
 
-// Parsers for the plain-text parts of Mole. They match the formats of mo 1.71
+// Parsers for the plain-text parts of Mole. They match the formats of mo 1.71 to 1.78
 // and are covered by tests in Tests/MolekitTests.
 
 /// Mole prints sizes in decimal units (1 GB = 1,000,000,000 bytes), see `bytes_to_human` in Mole.
@@ -39,6 +39,10 @@ public struct CleanPreview: Sendable {
         public let path: String
         public let bytes: Int64
         public let count: Int?
+        /// False when Mole could not measure the item ("size unknown").
+        public var sizeKnown = true
+        /// Set when a bigger item already contains this one, so its bytes must not be added twice.
+        public var coveredBy: String?
         public var id: String { path }
     }
     public struct Section: Sendable, Identifiable {
@@ -46,7 +50,7 @@ public struct CleanPreview: Sendable {
         public let items: [Item]
         public var id: String { title }
         public init(title: String, items: [Item]) { self.title = title; self.items = items }
-        public var bytes: Int64 { items.reduce(0) { $0 + $1.bytes } }
+        public var bytes: Int64 { items.filter { $0.coveredBy == nil }.reduce(0) { $0 + $1.bytes } }
     }
     public let sections: [Section]
     /// Mole's own total from the summary block, when present.
@@ -86,10 +90,14 @@ public enum CleanListParser {
             } else if line.hasPrefix("#") || line.isEmpty {
                 continue
             } else if title != nil,
-                      let m = Rx.match(#"^(.+?)\s+#\s+([0-9.]+\s*(?:B|KB|MB|GB|TB))(?:,\s*([0-9]+)\s+items?)?\s*$"#, line) {
+                      let m = Rx.match(#"^(.+?)\s+#\s+(size unknown|[0-9.]+\s*(?:B|KB|MB|GB|TB))(?:,\s*([0-9]+)\s+items?)?(?:,\s*counted under\s+(.+))?$"#, line) {
+                // Every row matters, also the ones without a size: unticking protects exactly these paths.
+                let bytes = ByteSize.parse(m[2] ?? "")
                 items.append(.init(path: (m[1] ?? ""),
-                                   bytes: ByteSize.parse((m[2] ?? "")) ?? 0,
-                                   count: m[3].flatMap { Int($0) }))
+                                   bytes: bytes ?? 0,
+                                   count: m[3].flatMap { Int($0) },
+                                   sizeKnown: bytes != nil,
+                                   coveredBy: m[4]))
             }
         }
         close()
@@ -110,6 +118,14 @@ public enum SummaryParser {
     public static func clean(_ stdout: String) -> RunSummary? {
         guard let m = Rx.match(#"(?:Removed|Potential space|Freed):\s*([0-9.]+\s*(?:B|KB|MB|GB|TB))(?:\s*·\s*([0-9]+)\s+items?)?"#, stdout) else { return nil }
         return RunSummary(bytes: ByteSize.parse((m[1] ?? "")) ?? 0, items: m[2].flatMap { Int($0) })
+    }
+
+    /// Reads "Estimated space freed: 230.0MB | Items: 2 | Free: 23.42GB" from a real `mo purge`.
+    public static func purge(_ stdout: String) -> RunSummary? {
+        if let m = Rx.match(#"Estimated space freed:\s*([0-9.]+\s*(?:B|KB|MB|GB|TB))[^|\n]*(?:\|\s*Items:\s*([0-9]+))?"#, stdout) {
+            return RunSummary(bytes: ByteSize.parse(m[1] ?? "") ?? 0, items: m[2].flatMap { Int($0) })
+        }
+        return stdout.contains("No artifacts were removed") ? RunSummary(bytes: 0, items: 0) : nil
     }
 }
 

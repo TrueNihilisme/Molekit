@@ -31,6 +31,9 @@
 "uninstall.willRemove" = "Буде видалено";
 "uninstall.keeps" = "Особисті дані лишаться";
 "uninstall.keepsHint" = "Mole їх не чіпає, якщо не обереш їх у його підтвердженні (D).";
+"uninstall.removesData" = "Особисті дані, які теж видаляться";
+"uninstall.keepData" = "Лишити мої дані";
+"uninstall.noPreview" = "Mole пропустив цю програму і не дав списку. Якщо є дві програми з такою назвою, онови Mole до 1.78 або новішої.";
 "uninstall.pickHint" = "Обери програму, щоб побачити, що видалиться.";
 "optimize.subtitle" = "Що mo optimize перевірить і оновить.";
 "optimize.prompt" = "Mole перевірить кеші, служби й налаштування. Під час перегляду нічого не змінюється.";
@@ -43,6 +46,7 @@
 "installer.subtitle" = "Забуті інсталятори .dmg, .pkg, .iso, .xip і .zip.";
 "installer.prompt" = "Пошукати непотрібні файли-інсталятори.";
 "installer.none" = "Інсталяторів не знайдено";
+"installer.unreadable" = "Не вдалося прочитати список від Mole. Запусти mo installer у Терміналі.";
 "installer.run" = "Прибрати…";
 "purge.prompt" = "Знайти результати збірки в проєктах. Під час пошуку нічого не видаляється.";
 "tips.label" = "Чи знали ви?";
@@ -96,6 +100,7 @@
 "clean.hint.found" = "Лише кеші й логи. Твої файли не чіпаємо.";
 "clean.hint.protected" = "Зняті з вибору теки захищені на цей запуск.";
 "clean.hint.cleaning" = "Видаляє mo clean. Можна працювати далі.";
+"clean.hint.verifying" = "Перевіряю, що зняті категорії лишаться незайманими…";
 "clean.ring.canFree" = "можна звільнити";
 "clean.ring.freed" = "звільнено";
 "clean.ring.scanned" = "переглянуто";
@@ -172,6 +177,7 @@
 "purge.rescan" = "Сканувати знову";
 "purge.empty" = "Результатів збірки не знайдено.";
 "purge.done" = "Звільнено %@";
+"purge.incomplete" = "Звільнено %@. Дещо пропущено.";
 "purge.selected" = "Вибрано:";
 "purge.run" = "Прибрати";
 "purge.manual" = "Залежності доведеться ставити знову вручну";
@@ -211,6 +217,7 @@
 "history.empty" = "Запусків ще не було.";
 "history.itemsRemoved" = "Видалено об'єктів: %ld";
 "history.itemsFound" = "Знайдено об'єктів: %ld";
+"history.itemsDone" = "Опрацьовано об'єктів: %ld";
 "history.failed" = "Помилок: %ld";
 "history.seeLog" = "Права кнопка — відкрити журнал";
 "history.showPreviews" = "Показати порожні перегляди";
@@ -221,6 +228,7 @@
 "history.cmd.optimize" = "Оптимізація";
 "history.cmd.uninstall" = "Видалення програм";
 "history.cmd.installer" = "Інсталятори";
+"history.cmd.update" = "Оновлення Mole";
 
 /* Mole не встановлено */
 "missing.title" = "Mole не встановлено";

@@ -49,11 +49,20 @@ final class WhitelistTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: second.whitelistURL.path))
     }
 
-    func testRejectsUnsafeEntries() {
-        XCTAssertFalse(WhitelistSession.isSafeEntry("relative/path"))
-        XCTAssertFalse(WhitelistSession.isSafeEntry("/a/../b"))
-        XCTAssertFalse(WhitelistSession.isSafeEntry("/a/[glob]"))
-        XCTAssertTrue(WhitelistSession.isSafeEntry("/Users/x/Library/Caches/com.example"))
+    func testEntries() {
+        XCTAssertNil(WhitelistSession.entry(for: "relative/path"))
+        XCTAssertNil(WhitelistSession.entry(for: "/a/../b"))
+        XCTAssertNil(WhitelistSession.entry(for: "/"))
+        XCTAssertEqual(WhitelistSession.entry(for: "/Users/x/Library/Caches/com.example"), "/Users/x/Library/Caches/com.example")
+        XCTAssertEqual(WhitelistSession.entry(for: "/a/[1] b*"), "/a/?1? b?")
+        XCTAssertEqual(WhitelistSession.entry(for: "/a//v1..2/"), "/a/v1??2")
+    }
+
+    func testRefusesRunWhenAPathCannotBeProtected() {
+        let session = WhitelistSession(home: home)
+        XCTAssertThrowsError(try session.apply(paths: ["/ok", "not a path"], defaults: ["/d"]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.whitelistURL.path))
+        XCTAssertFalse(session.hasPendingRestore)
     }
 
     func testReadsMoleDefaults() async throws {

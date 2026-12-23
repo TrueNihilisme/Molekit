@@ -1,7 +1,7 @@
 import XCTest
 @testable import MoleKitCore
 
-// Fixtures follow the formats printed by mo 1.71. Paths are made up.
+// Fixtures follow the formats printed by mo 1.71 to 1.78. Paths are made up.
 final class ParserTests: XCTestCase {
     func testByteSizeParse() {
         XCTAssertEqual(ByteSize.parse("16.27GB"), 16_270_000_000)
@@ -49,6 +49,43 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(preview.reportedItems, 4)
     }
 
+    /// Every row has to survive parsing: unticking a category protects exactly these paths.
+    func testCleanListRowsWithoutOwnSize() {
+        let preview = CleanListParser.parse("""
+        === App caches ===
+        /Users/example/Library/Caches/Geo  # 52.8MB
+        /Users/example/Library/Caches/Geo/Tiles  # 52.1MB, counted under /Users/example/Library/Caches/Geo
+        /Users/example/Library/Caches/Geo/Old  # 1.0MB, 4 items, counted under /Users/example/Library/Caches/Geo
+        /Users/example/Library/Caches/Slow  # size unknown
+        """)
+        let items = preview.sections[0].items
+        XCTAssertEqual(items.map(\.path), ["/Users/example/Library/Caches/Geo", "/Users/example/Library/Caches/Geo/Tiles",
+                                           "/Users/example/Library/Caches/Geo/Old", "/Users/example/Library/Caches/Slow"])
+        XCTAssertEqual(items[1].coveredBy, "/Users/example/Library/Caches/Geo")
+        XCTAssertEqual(items[2].count, 4)
+        XCTAssertFalse(items[3].sizeKnown)
+        XCTAssertEqual(preview.sections[0].bytes, 52_800_000, "covered rows must not be added twice")
+    }
+
+    func testAnnouncedToolCaches() {
+        XCTAssertEqual(ToolCaches.announced(in: "  ○ uv cache · would clean"), "uv cache")
+        XCTAssertEqual(ToolCaches.announced(in: "  ○ Homebrew cleanup · would free 1.2GB"), "Homebrew cleanup")
+        XCTAssertEqual(ToolCaches.announced(in: "  ○ Homebrew cleanup · 3 items"), "Homebrew cleanup")
+        XCTAssertEqual(ToolCaches.announced(in: "  ○ Chrome Service Worker, would clean 215.1MB, 0 protected"), "Chrome Service Worker")
+        XCTAssertNil(ToolCaches.announced(in: "  ○ uv cache · would skip (whitelist)"))
+        XCTAssertNil(ToolCaches.announced(in: "  ○ npm logs · 13 items, 90KB dry"))
+        XCTAssertNil(ToolCaches.announced(in: "  ✓ Nothing to clean"))
+    }
+
+    func testPurgeSummary() {
+        XCTAssertEqual(SummaryParser.purge("Purge complete\nEstimated space freed: 230.0MB | Items: 2 | Free: 23.42GB"),
+                       RunSummary(bytes: 230_000_000, items: 2))
+        XCTAssertEqual(SummaryParser.purge("Estimated space freed: 1.0GB + 1 unmeasured | Items: 3 | Free: 1GB"),
+                       RunSummary(bytes: 1_000_000_000, items: 3))
+        XCTAssertEqual(SummaryParser.purge("No artifacts were removed.")?.bytes, 0)
+        XCTAssertNil(SummaryParser.purge("Cannot read your whitelist"))
+    }
+
     func testCleanSummary() {
         XCTAssertEqual(SummaryParser.clean("Cleanup complete\nRemoved: 12.26GB · 2397 items\nFree space: 35.72GB"),
                        RunSummary(bytes: 12_260_000_000, items: 2397))
@@ -91,10 +128,15 @@ final class ParserTests: XCTestCase {
         let json = """
         {"logs":{},"limit":2,"sessions":[
           {"command":"clean","started_at":"2026-01-01 21:36:00","items":2397,"size":"12.26GB","actions":{"removed":2623,"trashed":0}},
-          {"command":"clean-dry-run","started_at":"2026-01-01 21:32:06","items":2622,"size":"12.38GB","actions":{"removed":0}}]}
+          {"command":"clean-dry-run","started_at":"2026-01-01 21:32:06","items":2622,"size":"12.38GB","actions":{"removed":0}},
+          {"command":"optimize","started_at":"2026-01-01 20:00:00","items":2,"size":"0B","actions":{"removed":0,"rebuilt":2}},
+          {"command":"uninstall","started_at":"2026-01-01 19:00:00","items":0,"size":"0B","actions":{"removed":0}}]}
         """
         let h = try MoleJSON.decode(HistoryResult.self, from: json)
-        XCTAssertEqual(h.sessions?.count, 2)
+        XCTAssertEqual(h.sessions?.count, 4)
+        XCTAssertFalse(h.sessions![2].isPreview, "a real optimize only rebuilds, it is not a preview")
+        XCTAssertFalse(h.sessions![2].isEmpty)
+        XCTAssertTrue(h.sessions![3].isEmpty)
         XCTAssertFalse(h.sessions![0].isPreview)
         XCTAssertTrue(h.sessions![1].isPreview)
         XCTAssertEqual(h.sessions![1].baseCommand, "clean")
@@ -151,6 +193,54 @@ final class ToolParserTests: XCTestCase {
         XCTAssertEqual(p.remove.map(\.path), ["/Applications/Example.app"])
         XCTAssertEqual(p.totalBytes, 166_100_000)
         XCTAssertEqual(p.keep, ["~/Library/Preferences/com.example.plist"])
+    }
+
+    func testUninstallWithPersonalData() {
+        let out = """
+        Files to be removed:
+        ◎ Example · 475.0MB
+          ◎ Leftovers kept (scan timed out)
+          ✓ /Applications/Example.app · 385.7MB
+          ◎ Review only: /private/var/db/receipts/com.example.bom · 229KB
+
+        Personal data to remove:
+          ✓ ~/Library/Containers/com.example · 88.1MB
+          ✓ ~/Library/Application Scripts/com.example
+
+        Personal data kept:
+          ⊙ ~/Library/Group Containers/com.example
+        """
+        let p = UninstallPreview.parse(out)
+        XCTAssertEqual(p.remove.map(\.path), ["/Applications/Example.app"])
+        XCTAssertEqual(p.removeData.map(\.path), ["~/Library/Containers/com.example", "~/Library/Application Scripts/com.example"])
+        XCTAssertEqual(p.totalBytes, 473_800_000)
+        XCTAssertEqual(p.keep, ["~/Library/Group Containers/com.example"])
+        XCTAssertEqual(p.notes, ["Leftovers kept (scan timed out)"])
+        XCTAssertTrue(UninstallPreview.parse("Warning: 'Example' matches 2 applications; skipping this name:").isEmpty)
+    }
+
+    func testUninstallArguments() throws {
+        let app = try MoleJSON.decode(InstalledApp.self, from: #"{"name":"Steam","uninstall_name":"Steam","path":"/Applications/Steam.app"}"#)
+        func args(_ version: String?, keep: Bool = false) -> [String] {
+            UninstallCommand.arguments(for: app, keepData: keep, version: version, dryRun: false)
+        }
+        XCTAssertEqual(args("1.78.0"), ["uninstall", "/Applications/Steam.app"])
+        XCTAssertEqual(args("1.77.0", keep: true), ["uninstall", "--keep-data", "Steam"])
+        XCTAssertEqual(args("1.75.0", keep: true), ["uninstall", "Steam"])
+        XCTAssertEqual(args(nil, keep: true), ["uninstall", "Steam"])
+    }
+
+    func testInstallerList() {
+        let p = InstallerPreview.parse("""
+        ○ DRY RUN MODE, No installer files will be removed
+
+          Example_Setup-1.0_macOS_Al...   1.89GB | Downloads
+          Office 26.8.dmg                300.8MB | Homebrew
+        """)
+        XCTAssertEqual(p.files.map(\.name), ["Example_Setup-1.0_macOS_Al...", "Office 26.8.dmg"])
+        XCTAssertEqual(p.files[1].bytes, 300_800_000)
+        XCTAssertEqual(p.files[1].location, "Homebrew")
+        XCTAssertFalse(p.nothingFound)
     }
 
     func testSlim() {
